@@ -193,6 +193,8 @@ Handler・FE の型・OpenAPI は、この規則を `internal/rest` から取る
 
 **rpc の message に entity は置けない**: rpc の request / response に `@entity` の message をそのまま使うと、生成のときにエラーにする（rpc ごとの message で包む。response は `GetItemResponse { Item item = 1; }` のように包めば DTO で返る）。request（とそこから辿る message、map の値）が `@entity` の message を含んでいても、同じくエラーにする。entity をそのまま受けると、主キーや `@hidden` のフィールドまで外から書けてしまう（一括代入）。request は scalar のフィールドを並べて書き、Usecase で entity を組み立てる。
 
+**Input / Output で使える `google.protobuf` の型**: `google.protobuf.Timestamp` だけに対応する。rpc の request / response と、そこから辿る message（`repeated` の要素・map の値を含む）に `google.protobuf.Duration` や `google.protobuf.Int64Value` など他の型を使うと、生成のときにエラーになる。
+
 **日時**: `google.protobuf.Timestamp` の型で書く（名前に規則は無い。例では `created_at` / `updated_at`）。`@timestamp` はエラーになる。
 
 | 層 | 型 |

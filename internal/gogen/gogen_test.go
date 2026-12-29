@@ -597,6 +597,36 @@ service ItemService {
 	}
 }
 
+func TestNew_RejectsUnsupportedProtobufTypes(t *testing.T) {
+	for _, tc := range []struct {
+		file, name, messages, rpc string
+	}{
+		{"duration", "Duration", "message Response { google.protobuf.Duration ttl = 1; }", "rpc Get(Empty) returns (Response);"},
+		{"wrappers", "Int64Value", "message Request { repeated google.protobuf.Int64Value ids = 1; }", "rpc Get(Request) returns (Empty);"},
+		{"struct", "Struct", `message Response { Node root = 1; }
+message Node { Node next = 1; map<string, google.protobuf.Struct> attrs = 2; }`, "rpc Get(Empty) returns (Response);"},
+		{"struct", "NullValue", "message Request { google.protobuf.NullValue value = 1; }", "rpc Get(Request) returns (Empty);"},
+		{"any", "Any", "", "rpc Get(google.protobuf.Any) returns (Empty);"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			src := fmt.Sprintf(`syntax = "proto3";
+package shop.v1;
+import "google/protobuf/%s.proto";
+message Empty {}
+%s
+service ItemService {
+  // @http POST /api/items
+  %s
+}
+`, tc.file, tc.messages, tc.rpc)
+			_, err := New(Params{ImportPath: "example.com/x/server"})(prototest.Files(t, map[string]string{"shop/v1/shop.proto": src}))
+			if err == nil || !strings.Contains(err.Error(), "rpc Get") || !strings.Contains(err.Error(), "google.protobuf."+tc.name) {
+				t.Errorf("err = %v, want rpc と未対応の型 %s を指すエラー", err, tc.name)
+			}
+		})
+	}
+}
+
 func TestGenerate_TimestampParams(t *testing.T) {
 	// path / query の Timestamp は RFC 3339 として読む（path は読めなければ 400、query はゼロ値）
 	files := prototest.Generate(t, map[string]string{"event/v1/event.proto": `syntax = "proto3";
