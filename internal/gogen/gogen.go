@@ -229,6 +229,9 @@ func generate(files []*protogen.File, params Params) (map[string][]byte, error) 
 					if e, ok := entityByMsg[side.msg.Desc.FullName()]; ok {
 						return nil, fmt.Errorf("rpc %s: @entity %s is used directly as the %s (define a %s%s message)", m.GoName, e.Name, side.name, m.GoName, strings.ToUpper(side.name[:1])+side.name[1:])
 					}
+					if err := checkProtobufTypes(side.msg, map[*protogen.Message]bool{}); err != nil {
+						return nil, fmt.Errorf("rpc %s: %s %s: %w", m.GoName, side.name, side.msg.Desc.Name(), err)
+					}
 				}
 				if path, name := entityInMessage(m.Input, entityByMsg, map[*protogen.Message]bool{}); name != "" {
 					return nil, fmt.Errorf("rpc %s: request %s contains @entity %s at %q (write the request as scalar fields)", m.GoName, m.Input.Desc.Name(), name, path)
@@ -701,6 +704,33 @@ func scalarParse(goType string) (format, conv string) {
 		return "time.Parse(time.RFC3339, %s)", ""
 	}
 	return "", ""
+}
+
+// checkProtobufTypes は Input / Output から辿れる google.protobuf の型を検査する。
+// Timestamp 以外は JSON の表現に対応しておらず、TS のスキーマも生成されない。
+func checkProtobufTypes(msg *protogen.Message, seen map[*protogen.Message]bool) error {
+	if seen[msg] {
+		return nil
+	}
+	seen[msg] = true
+	if msg.Desc.ParentFile().Package() == "google.protobuf" && msg.Desc.FullName() != "google.protobuf.Timestamp" {
+		return fmt.Errorf("%s is not supported", msg.Desc.FullName())
+	}
+	for _, f := range msg.Fields {
+		value := f
+		if f.Desc.IsMap() {
+			value = f.Message.Fields[1]
+		}
+		if value.Enum != nil && value.Enum.Desc.ParentFile().Package() == "google.protobuf" {
+			return fmt.Errorf("field %q: %s is not supported", f.Desc.Name(), value.Enum.Desc.FullName())
+		}
+		if value.Message != nil {
+			if err := checkProtobufTypes(value.Message, seen); err != nil {
+				return fmt.Errorf("field %q: %w", f.Desc.Name(), err)
+			}
+		}
+	}
+	return nil
 }
 
 // entityInMessage は msg（とそこから辿る message、map の値）が持つ entity のフィールドを探し、
